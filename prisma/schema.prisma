@@ -1,0 +1,191 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Unit {
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                String               @unique @db.VarChar(30)
+  name                String               @db.VarChar(100)
+  isSalesUnit         Boolean              @default(true) @map("is_sales_unit")
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  dailyStockMovements DailyStockMovement[]
+  expenses            Expense[]
+  inventoryItems      InventoryItem[]
+  monthlyGoals        MonthlyGoal[]
+  monthlyReports      MonthlyReport[]
+  sales               Sale[]
+  sellers             Seller[]
+
+  @@map("units")
+}
+
+/// CHECK constraint in PostgreSQL: category IN ('MOTORIZADA', 'MOTOR')
+model ProductModel {
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                String               @unique @db.VarChar(60)
+  name                String               @db.VarChar(100)
+  category            String               @db.VarChar(20)
+  displayOrder        Int                  @map("display_order")
+  unitNumber          Int?                 @map("unit_number")
+  defaultCostKz       Decimal              @default(0) @map("default_cost_kz") @db.Decimal(15, 2)
+  defaultPriceKz      Decimal              @default(0) @map("default_price_kz") @db.Decimal(15, 2)
+  active              Boolean              @default(true)
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  dailyStockMovements DailyStockMovement[]
+  inventoryItems      InventoryItem[]
+  sales               Sale[]
+
+  @@map("product_models")
+}
+
+model Seller {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  unitId           String   @map("unit_id") @db.Uuid
+  name             String   @db.VarChar(120)
+  monthlyGoalUnits Int      @default(0) @map("monthly_goal_units")
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  sales            Sale[]
+  unit             Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([unitId, name])
+  @@map("sellers")
+}
+
+/// CHECK constraints in PostgreSQL: quantity > 0, payment_status IN ('Pago', 'Pendente', 'Parcial')
+model Sale {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  unitId        String        @map("unit_id") @db.Uuid
+  saleDate      DateTime      @map("sale_date") @db.Date
+  customerName  String        @map("customer_name") @db.VarChar(200)
+  modelId       String?       @map("model_id") @db.Uuid
+  modelName     String        @map("model_name") @db.VarChar(100)
+  quantity      Int
+  unitCostKz    Decimal       @default(0) @map("unit_cost_kz") @db.Decimal(15, 2)
+  totalSaleKz   Decimal       @default(0) @map("total_sale_kz") @db.Decimal(15, 2)
+  grossProfitKz Decimal?      @default(dbgenerated("(total_sale_kz - ((quantity)::numeric * unit_cost_kz))")) @map("gross_profit_kz") @db.Decimal(15, 2)
+  paymentStatus String?       @map("payment_status") @db.VarChar(20)
+  sellerId      String?       @map("seller_id") @db.Uuid
+  sellerName    String?       @map("seller_name") @db.VarChar(120)
+  notes         String?
+  highlightRow  Boolean       @default(false) @map("highlight_row")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  productModel  ProductModel? @relation(fields: [modelId], references: [id], onUpdate: NoAction)
+  seller        Seller?       @relation(fields: [sellerId], references: [id], onUpdate: NoAction)
+  unit          Unit          @relation(fields: [unitId], references: [id], onUpdate: NoAction)
+
+  @@index([sellerName], map: "idx_sales_seller")
+  @@index([unitId, saleDate], map: "idx_sales_unit_date")
+  @@map("sales")
+}
+
+/// CHECK constraint in PostgreSQL: status IN ('Disponível', 'Vendido', 'Reservado', 'Em oficina')
+model InventoryItem {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  unitId       String        @map("unit_id") @db.Uuid
+  modelId      String?       @map("model_id") @db.Uuid
+  modelName    String        @map("model_name") @db.VarChar(100)
+  chassis      String        @db.VarChar(120)
+  entryDate    DateTime      @map("entry_date") @db.Date
+  supplier     String?       @db.VarChar(150)
+  unitCostKz   Decimal       @default(0) @map("unit_cost_kz") @db.Decimal(15, 2)
+  salePriceKz  Decimal       @default(0) @map("sale_price_kz") @db.Decimal(15, 2)
+  status       String        @default("Disponível") @db.VarChar(20)
+  notes        String?
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  productModel ProductModel? @relation(fields: [modelId], references: [id], onUpdate: NoAction)
+  unit         Unit          @relation(fields: [unitId], references: [id], onUpdate: NoAction)
+
+  @@unique([unitId, chassis])
+  @@index([unitId, status], map: "idx_inventory_unit_status")
+  @@map("inventory_items")
+}
+
+/// CHECK constraints in PostgreSQL: year 2000..2100, month 1..12
+model MonthlyGoal {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  unitId        String   @map("unit_id") @db.Uuid
+  year          Int
+  month         Int
+  goalUnits     Int      @default(0) @map("goal_units")
+  goalRevenueKz Decimal  @default(0) @map("goal_revenue_kz") @db.Decimal(15, 2)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  unit          Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([unitId, year, month])
+  @@map("monthly_goals")
+}
+
+model Expense {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  unitId      String   @map("unit_id") @db.Uuid
+  expenseDate DateTime @map("expense_date") @db.Date
+  category    String?  @db.VarChar(100)
+  description String   @db.VarChar(255)
+  amountKz    Decimal  @default(0) @map("amount_kz") @db.Decimal(15, 2)
+  responsible String?  @db.VarChar(120)
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  unit        Unit     @relation(fields: [unitId], references: [id], onUpdate: NoAction)
+
+  @@index([unitId, expenseDate], map: "idx_expenses_unit_date")
+  @@map("expenses")
+}
+
+model DailyStockMovement {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  movementDate DateTime     @map("movement_date") @db.Date
+  unitId       String       @map("unit_id") @db.Uuid
+  modelId      String       @map("model_id") @db.Uuid
+  existingQty  Int          @default(0) @map("existing_qty")
+  inQty        Int          @default(0) @map("in_qty")
+  outQty       Int          @default(0) @map("out_qty")
+  remainingQty Int?         @default(dbgenerated("((existing_qty + in_qty) - out_qty)")) @map("remaining_qty")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  productModel ProductModel @relation(fields: [modelId], references: [id], onUpdate: NoAction)
+  unit         Unit         @relation(fields: [unitId], references: [id], onUpdate: NoAction)
+
+  @@unique([movementDate, unitId, modelId])
+  @@index([movementDate], map: "idx_daily_stock_date")
+  @@map("daily_stock_movements")
+}
+
+/// CHECK constraint in PostgreSQL: month 1..12
+model MonthlyReport {
+  id          String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  unitId      String             @map("unit_id") @db.Uuid
+  year        Int
+  month       Int
+  periodLabel String             @map("period_label") @db.VarChar(40)
+  title       String             @default("RELATÓRIO MENSAL") @db.VarChar(160)
+  subtitle    String             @default("VENDA DE MOTORIZADA E MOTOR") @db.VarChar(160)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  days        MonthlyReportDay[]
+  unit        Unit               @relation(fields: [unitId], references: [id], onUpdate: NoAction)
+
+  @@unique([unitId, year, month])
+  @@map("monthly_reports")
+}
+
+/// CHECK constraints in PostgreSQL: week_index 1..5, day_number 1..31
+model MonthlyReportDay {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reportId          String        @map("report_id") @db.Uuid
+  weekIndex         Int           @map("week_index")
+  dayOrder          Int           @map("day_order")
+  dayNumber         Int           @map("day_number")
+  motorcyclesSold   Int           @default(0) @map("motorcycles_sold")
+  motorsSold        Int           @default(0) @map("motors_sold")
+  revenueKz         Decimal       @default(0) @map("revenue_kz") @db.Decimal(15, 2)
+  profitKz          Decimal       @default(0) @map("profit_kz") @db.Decimal(15, 2)
+  expensesKz        Decimal       @default(0) @map("expenses_kz") @db.Decimal(15, 2)
+  remainingProfitKz Decimal?      @default(dbgenerated("(profit_kz - expenses_kz)")) @map("remaining_profit_kz") @db.Decimal(15, 2)
+  report            MonthlyReport @relation(fields: [reportId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([reportId, weekIndex, dayOrder])
+  @@map("monthly_report_days")
+}

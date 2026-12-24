@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+:root {
+  --mbaraya-navy: #1f4e78;
+  --mbaraya-green: #00b050;
+  --mbaraya-blue: #4472c4;
+}
+
+body {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
